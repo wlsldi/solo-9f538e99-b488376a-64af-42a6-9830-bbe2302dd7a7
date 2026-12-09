@@ -1,0 +1,43 @@
+#==============================================================================
+# synth/synth_packager.ys
+# Yosys 综合: pixel_packager -> 4 输入 LUT 网表, 核查
+#   1) 无锁存器 (latch)
+#   2) 综合可完成 (存储器数组推断为 RAM/触发器, 不产生时序环路)
+# 最长组合级数由 synth/check_depth.py 在 JSON 网表上估算(限 <= 24)。
+# 在仓库根目录执行: yosys -s synth/synth_packager.ys
+#==============================================================================
+
+# ---- 读入 RTL ----
+read_verilog -sv rtl/pixel_packager.v
+hierarchy -top pixel_packager
+
+# ---- 高电平 latch 检查 (flatten 后报告, 期望数量为 0) ----
+flatten
+proc
+opt -full
+check -assert
+
+# ---- 通用综合到通用逻辑单元 ----
+synth -flatten -top pixel_packager
+
+# ---- 锁存器统计: 期望 0 个 ----
+stat
+select -assert-count 0 t:$_DLATCH_P_
+select -assert-count 0 t:$_DLATCH_N_
+select -clear
+
+# ---- 映射到 4 输入 LUT (寄存器保留为通用 DFF, 组合逻辑进 LUT) ----
+abc -lut 4
+
+# ---- 映射后再核查无 latch ----
+stat
+select -assert-count 0 t:$_DLATCH_P_
+select -assert-count 0 t:$_DLATCH_N_
+select -clear
+
+# ---- 写出网表 ----
+write_json synth/pixel_packager_lut4.json
+write_verilog -noexpr -noattr synth/pixel_packager_lut4.v
+
+# 锁存器核查与最长组合级数由 synth/check_depth.py 完成:
+#   python3 synth/check_depth.py synth/pixel_packager_lut4.json pixel_packager 24

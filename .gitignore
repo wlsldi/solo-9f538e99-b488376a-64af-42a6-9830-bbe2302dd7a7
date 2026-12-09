@@ -3,6 +3,8 @@ runs/*
 !runs/.gitkeep
 synth/light_meter_lut4.json
 synth/light_meter_lut4.v
+synth/pixel_packager_lut4.json
+synth/pixel_packager_lut4.v
 synth/synth.log
 
 # Python

@@ -11,12 +11,15 @@
 import json
 import sys
 
-PATH = "synth/light_meter_lut4.json"
-LIMIT = 24
+# 用法: check_depth.py [json_path] [module_name] [lut_depth_limit]
+# 默认核查测光模块(与 run_all_checks.sh 历史调用兼容)。
+PATH = sys.argv[1] if len(sys.argv) > 1 else "synth/light_meter_lut4.json"
+MODULE = sys.argv[2] if len(sys.argv) > 2 else "light_meter"
+LIMIT = int(sys.argv[3]) if len(sys.argv) > 3 else 24
 
 
 def main():
-    mod = json.load(open(PATH))["modules"]["light_meter"]
+    mod = json.load(open(PATH))["modules"][MODULE]
     cells = mod["cells"]
     ports = mod["ports"]
 

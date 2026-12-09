@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23171f2a'/%3E%3Crect x='2.5' y='4' width='2.5' height='8' rx='.5' fill='%234ea1ff'/%3E%3Crect x='6.75' y='4' width='2.5' height='8' rx='.5' fill='%23b78bff'/%3E%3Crect x='11' y='4' width='2.5' height='8' rx='.5' fill='%233ddc97'/%3E%3C/svg%3E">
+<title>钢板扫描 · 像素打包器逐拍仿真</title>
+<style>
+  :root { --bg:#0f141b; --panel:#171f2a; --line:#26313f; --txt:#dce4ee; --dim:#8aa0b4;
+          --accent:#4ea1ff; --good:#3ddc97; --warn:#ffb454; --bad:#ff6b6b; --rle:#b78bff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+         font:14px/1.5 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",monospace; }
+  header { padding:16px 22px; border-bottom:1px solid var(--line); display:flex;
+           align-items:center; gap:18px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .sub { color:var(--dim); font-size:12px; }
+  .navlink { margin-left:auto; background:#24303f; color:var(--txt); text-decoration:none;
+             border:1px solid #3a4d63; border-radius:8px; padding:8px 14px;
+             font-size:13px; font-weight:600; }
+  .navlink:hover { border-color:var(--accent); }
+  main { padding:20px 22px; display:grid; grid-template-columns:340px 1fr; gap:18px; align-items:start; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .panel h2 { font-size:13px; margin:0 0 12px; color:var(--dim);
+              text-transform:uppercase; letter-spacing:.06em; }
+  label { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
+  select, button { font:inherit; }
+  select { width:100%; background:#0d131a; color:var(--txt); border:1px solid var(--line);
+           border-radius:8px; padding:9px 10px; }
+  .btn { background:var(--accent); color:#06101c; border:0; border-radius:8px;
+         padding:9px 14px; font-weight:600; cursor:pointer; }
+  .btn.secondary { background:#24303f; color:var(--txt); }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .row .btn { flex:1; min-width:80px; }
+  .kv { display:grid; grid-template-columns:104px 1fr; gap:6px 10px; font-size:13px; }
+  .kv .k { color:var(--dim); }
+  .kv .v { font-weight:600; word-break:break-all; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:20px; font-size:12px; white-space:nowrap; }
+  .badge.hi { background:rgba(78,161,255,.18); color:var(--accent); }
+  .badge.rst { background:rgba(255,107,107,.18); color:var(--bad); }
+  .badge.ok { background:rgba(61,220,151,.16); color:var(--good); }
+  .badge.no { background:rgba(255,180,84,.16); color:var(--warn); }
+  .badge.rle { background:rgba(183,139,255,.18); color:var(--rle); }
+  .badge.raw { background:rgba(78,161,255,.18); color:var(--accent); }
+  .stream { display:flex; flex-direction:column; gap:18px; min-width:0; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th,td { padding:5px 7px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--panel); z-index:1; }
+  tr.current td { background:rgba(78,161,255,.14); }
+  tr.sop td { box-shadow: inset 3px 0 0 var(--good); }
+  tr.eop td { box-shadow: inset -3px 0 0 var(--warn); }
+  tr.rstrow td { background:rgba(255,107,107,.10); }
+  .scroll { max-height:320px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  input[type=range] { width:100%; }
+  .muted { color:var(--dim); font-size:12px; }
+  .status { font-size:13px; margin-top:10px; }
+  .sw { display:inline-block; width:14px; height:14px; border-radius:3px;
+        border:1px solid rgba(255,255,255,.25); vertical-align:-2px; margin-right:5px; }
+  /* 时间线 */
+  .tl { position:relative; margin:6px 0 4px; }
+  .tl-lane { position:relative; height:20px; margin:3px 0; }
+  .tl-lane .lab { position:absolute; left:0; top:0; font-size:10px; color:var(--dim);
+                  width:58px; line-height:20px; }
+  .tl-track { position:absolute; left:64px; right:0; top:0; bottom:0;
+             background:#0d131a; border:1px solid var(--line); border-radius:5px; }
+  .tl-seg { position:absolute; top:2px; bottom:2px; border-radius:3px; cursor:pointer;
+            min-width:2px; }
+  .tl-seg.rowseg { background:rgba(78,161,255,.55); border:1px solid var(--accent); }
+  .tl-seg.pkt-raw { background:rgba(78,161,255,.85); }
+  .tl-seg.pkt-rle { background:rgba(183,139,255,.85); }
+  .tl-seg.partial { background:repeating-linear-gradient(45deg,rgba(255,107,107,.8),rgba(255,107,107,.8) 4px,rgba(255,107,107,.35) 4px,rgba(255,107,107,.35) 8px); }
+  .tl-rst { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--bad); opacity:.8; }
+  .tl-play { position:absolute; top:-4px; bottom:-4px; width:2px; background:#fff; z-index:5;
+             box-shadow:0 0 6px #fff; pointer-events:none; }
+  /* 包卡片 */
+  .pkgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(430px,1fr)); gap:14px; }
+  .pkt { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#141c27; cursor:pointer; }
+  .pkt.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .pkt.partial-card { border-color:rgba(255,107,107,.5); }
+  .pkt h3 { margin:0 0 8px; font-size:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .pkt .meta { font-size:12px; color:var(--dim); display:flex; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+  .stripwrap { border:1px solid var(--line); border-radius:6px; overflow:hidden; margin:6px 0 8px; background:#000; }
+  .stripwrap canvas { display:block; width:100%; height:34px; image-rendering:pixelated; }
+  .runtab { max-height:170px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+  .runtab table { font-size:11.5px; }
+  .rowlist { display:flex; flex-direction:column; gap:10px; }
+  .rowitem { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#141c27; }
+  .rowitem .rh { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12.5px; margin-bottom:6px; }
+  .rowitem .note { color:var(--dim); font-size:11.5px; margin-top:6px; }
+  .rowitem canvas { height:22px; }
+  @media (max-width:1100px){ main{grid-template-columns:1fr;} .pkgrid{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>钢板扫描 · 像素打包器逐拍仿真</h1>
+  <span class="sub">pixel_packager（与相机共用像素时钟 · 每 256 像素一包 · RAW / 游程自适应 · Icarus 仿真）</span>
+  <a class="navlink" href="/">← 原测光模块页面</a>
+</header>
+
+<main>
+  <!-- ================= 左: 控制 ================= -->
+  <section class="panel">
+    <h2>样例与控制</h2>
+    <label>选择输入样例</label>
+    <select id="scenario">
+      <option value="pack_demo">四行连续：两条渐变 + 平整行 + 游程恰 256B 边界行</option>
+      <option value="pack_reset_midpkt">发包途中复位（截断 256B 长包，复位后重新等行首）</option>
+      <option value="pack_random">随机混合行 + 随机复位（固定种子）</option>
+    </select>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="run">交给 Icarus 仿真</button>
+    </div>
+
+    <label>播放速度（毫秒/拍）</label>
+    <select id="speed">
+      <option value="200">慢速 200</option>
+      <option value="80" selected>常速 80</option>
+      <option value="25">快速 25</option>
+      <option value="6">极速 6</option>
+    </select>
+
+    <label>节拍定位 <span class="muted" id="seekMax"></span></label>
+    <input type="range" id="seek" min="0" max="0" value="0" disabled>
+
+    <div class="row" style="margin-top:10px">
+      <button class="btn secondary" id="play" disabled>播放</button>
+      <button class="btn secondary" id="stepBack" disabled>◀ 单步</button>
+      <button class="btn secondary" id="stepFwd" disabled>单步 ▶</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn secondary" id="nextPkt" disabled>跳到下一包首</button>
+      <button class="btn secondary" id="toReset" disabled>跳到复位拍</button>
+    </div>
+
+    <div class="status" id="status">正在启动仿真…</div>
+    <div class="status" id="verify"></div>
+
+    <h2 style="margin-top:18px">接口约定</h2>
+    <p class="muted" style="margin:0">
+      每拍输入 1 个像素；<b style="color:var(--txt)">SOP</b> 与包首字节同拍、
+      <b style="color:var(--txt)">EOP</b> 与包尾字节同拍；
+      <span class="badge raw">enc=0 RAW</span> 256 个原始字节；
+      <span class="badge rle">enc=1 RLE</span> 每游程两字节
+      <code>[长度−1, 灰度]</code>，且整行游程字节数 <b>&lt; 256</b> 才用游程
+      （恰等于 256 改发原始）。首字节在行末后第 2 拍送达（限 8 拍内）。
+    </p>
+  </section>
+
+  <!-- ================= 右: 展示 ================= -->
+  <section class="stream">
+    <div class="panel">
+      <h2>当前节拍 · 输入像素 / 输出字节与包界标记</h2>
+      <div class="kv" id="current">
+        <div class="k">节拍 cycle</div><div class="v" id="cCycle">—</div>
+        <div class="k">同步复位 rst_n</div><div class="v" id="cRst">—</div>
+        <div class="k">像素有效 valid</div><div class="v" id="cValid">—</div>
+        <div class="k">行首 line_start</div><div class="v" id="cStart">—</div>
+        <div class="k">输入像素</div><div class="v" id="cPixel">—</div>
+        <div class="k">输出 out_valid</div><div class="v" id="cOutV">—</div>
+        <div class="k">输出字节</div><div class="v" id="cOutData">—</div>
+        <div class="k">包首 / 包尾</div><div class="v" id="cMarkers">—</div>
+        <div class="k">编码 enc</div><div class="v" id="cEnc">—</div>
+        <div class="k">包序号 pkt_no</div><div class="v" id="cPktNo">—</div>
+        <div class="k">溢出 ovf</div><div class="v" id="cOvf">—</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>包时间线（蓝=输入行跨度，蓝实=RAW 包，紫=RLE 包，斜纹红=被复位截断，红竖线=复位拍；点击段跳转）</h2>
+      <div class="tl" id="timeline"></div>
+    </div>
+
+    <div class="panel">
+      <h2>本样例输入行（四条/多条源行及其编码判定）</h2>
+      <div class="rowlist" id="rowList"></div>
+    </div>
+
+    <div class="panel">
+      <h2>按包查看：编码 · 字节数 · 游程表 · 还原灰度</h2>
+      <div class="pkgrid" id="pktCards"><p class="muted">尚无仿真结果。</p></div>
+    </div>
+
+    <div class="panel">
+      <h2>逐拍波形（当前拍居中窗口，随播放滚动）</h2>
+      <div class="scroll" style="max-height:380px">
+        <table id="waveTable">
+          <thead><tr>
+            <th>cycle</th><th>rst</th><th>valid</th><th>start</th><th>pixel</th>
+            <th>outV</th><th>out_byte</th><th>SOP</th><th>EOP</th><th>enc</th><th>pkt</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted">绿色左边线=包首 SOP，橙色右边线=包尾 EOP，红底=复位拍；蓝色为当前播放拍。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let data = null, idx = 0, timer = null, selPkt = 0;
+
+function grayCss(g){ return `rgb(${g},${g},${g})`; }
+function hex2(v){ return "0x" + Number(v).toString(16).padStart(2,"0").toUpperCase(); }
+function badge(cls, txt){ return `<span class="badge ${cls}">${txt}</span>`; }
+
+async function runSim(){
+  stopPlay();
+  $("status").textContent = "仿真运行中（iverilog → vvp → 模型核对）…";
+  let r;
+  try {
+    r = await fetch("/api/pack/run", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({scenario: $("scenario").value})
+    });
+    data = await r.json();
+  } catch(e){
+    $("status").innerHTML = `<span class="badge rst">请求失败</span> ${e}`;
+    return;
+  }
+  if(data.error){
+    $("status").innerHTML = `<span class="badge rst">仿真失败</span> ${data.error}`;
+    return;
+  }
+  idx = 0; selPkt = 0;
+  $("seek").max = data.beats.length - 1;
+  $("seekMax").textContent = `(共 ${data.beats.length} 拍)`;
+  $("seek").value = 0;
+  $("seek").disabled = false;
+  ["play","stepBack","stepFwd","nextPkt","toReset"].forEach(b=>$(b).disabled=false);
+  const np = data.packets.length, nu = data.unfinished.length;
+  $("status").innerHTML =
+    `仿真完成：${data.beats.length} 拍 · 完整包 <b>${np}</b> · 复位残包 <b>${nu}</b> · ` +
+    `周期模型逐拍一致：${data.model_match ? "是" : "否"}`;
+  renderVerify();
+  renderRows();
+  renderTimeline();
+  renderPktCards();
+  render();
+}
+
+function renderVerify(){
+  const el = $("verify");
+  if(data.check && data.check.pass){
+    el.innerHTML = `<span class="badge ok">核对通过</span>
+      <span class="muted">RTL trace 与周期精确模型逐拍一致；所有完整包解码灰度与源行一致，
+      编码判定符合「RLE 字节数 &lt; 256」严格边界；包首均在行末后 2 拍（≤8）；ovf=0。</span>`;
+  } else {
+    el.innerHTML = `<span class="badge no">核对发现差异</span>
+      <pre class="muted" style="white-space:pre-wrap;margin:6px 0 0">${JSON.stringify(data.check.errors,null,1)}</pre>`;
+  }
+}
+
+function drawStrip(canvas, pixels){
+  canvas.width = pixels.length;
+  canvas.height = 34;
+  const ctx = canvas.getContext("2d");
+  for(let i=0;i<pixels.length;i++){
+    const g = pixels[i];
+    ctx.fillStyle = `rgb(${g},${g},${g})`;
+    ctx.fillRect(i,0,1,34);
+  }
+}
+
+function renderRows(){
+  const box = $("rowList");
+  box.innerHTML = "";
+  data.rows.forEach((r,i)=>{
+    const div = document.createElement("div");
+    div.className = "rowitem";
+    const encBadge = r.enc===1
+      ? `<span class="badge rle">RLE · ${r.payload_bytes}B</span>`
+      : `<span class="badge raw">RAW · ${r.payload_bytes}B</span>`;
+    div.innerHTML = `<div class="rh"><b>行 ${i+1} · ${r.name}</b>${encBadge}
+        <span class="muted">游程数 ${r.n_runs} · RLE 候选 ${r.rle_candidate_bytes}B</span></div>
+      <canvas></canvas>
+      <div class="note">${r.note || ""}</div>`;
+    box.appendChild(div);
+    drawStrip(div.querySelector("canvas"), r.pixels);
+  });
+}
+
+function renderTimeline(){
+  const tl = $("timeline");
+  tl.innerHTML = "";
+  const N = data.beats.length;
+  const pct = c => (c / N * 100);
+  // 输入行跨度: 从 line_start 拍起 256 拍
+  const starts = data.beats.filter(b=>b.valid && b.line_start).map(b=>b.cycle);
+  const laneRow = document.createElement("div"); laneRow.className="tl-lane";
+  laneRow.innerHTML = `<span class="lab">输入行</span><div class="tl-track" id="tlTrackRow"></div>`;
+  tl.appendChild(laneRow);
+  const tr = laneRow.querySelector(".tl-track");
+  starts.forEach((s,i)=>{
+    const d = document.createElement("div");
+    d.className = "tl-seg rowseg";
+    d.style.left = pct(s) + "%";
+    d.style.width = pct(256) + "%";
+    d.title = `输入行 ${i+1}: cycle ${s}..${s+255}`;
+    d.onclick = ()=> seekTo(s);
+    tr.appendChild(d);
+  });
+  // 输出包跨度
+  const lanePkt = document.createElement("div"); lanePkt.className="tl-lane";
+  lanePkt.innerHTML = `<span class="lab">输出包</span><div class="tl-track" id="tlTrackPkt"></div>`;
+  tl.appendChild(lanePkt);
+  const tp = lanePkt.querySelector(".tl-track");
+  data.packets.forEach(p=>{
+    const d = document.createElement("div");
+    d.className = "tl-seg " + (p.enc===1 ? "pkt-rle" : "pkt-raw");
+    d.style.left = pct(p.sop_cycle) + "%";
+    d.style.width = Math.max(0.4, pct(p.eop_cycle - p.sop_cycle + 1)) + "%";
+    d.title = `包#${p.pkt_no} ${p.enc_name} ${p.n_bytes}B: ${p.sop_cycle}..${p.eop_cycle}`;
+    d.onclick = ()=>{ selPkt = data.packets.indexOf(p); seekTo(p.sop_cycle); renderPktCards(); };
+    tp.appendChild(d);
+  });
+  data.unfinished.forEach(u=>{
+    const d = document.createElement("div");
+    d.className = "tl-seg partial";
+    d.style.left = pct(u.sop_cycle) + "%";
+    d.style.width = Math.max(0.4, pct(u.n_bytes)) + "%";
+    d.title = `复位残包#${u.pkt_no} ${u.enc_name}: SOP ${u.sop_cycle}, ${u.n_bytes}B 后被复位截断`;
+    d.onclick = ()=> seekTo(u.sop_cycle);
+    tp.appendChild(d);
+  });
+  // 复位标记(合并相邻)
+  const laneRst = document.createElement("div"); laneRst.className="tl-lane";
+  laneRst.innerHTML = `<span class="lab">复位</span><div class="tl-track" id="tlTrackRst"></div>`;
+  tl.appendChild(laneRst);
+  const trs = laneRst.querySelector(".tl-track");
+  const rc = (data.reset_cycles||[]).slice().sort((a,b)=>a-b);
+  const eps = [];
+  rc.forEach(c=>{ if(eps.length && c<=eps[eps.length-1][1]+1) eps[eps.length-1][1]=c; else eps.push([c,c]); });
+  eps.forEach(([a,b])=>{
+    const d = document.createElement("div");
+    d.className = "tl-rst";
+    d.style.left = pct(a) + "%";
+    d.style.width = Math.max(1, pct(b-a+1)) + "%";
+    d.title = `同步复位 cycle ${a}..${b}`;
+    trs.appendChild(d);
+  });
+  // 播放头(挂在 timeline 容器上, 跨泳道)
+  const ph = document.createElement("div");
+  ph.className = "tl-play"; ph.id = "tlPlay";
+  ph.style.left = pct(idx) + "%";
+  tl.appendChild(ph);
+}
+
+function runTableHtml(p){
+  if(p.enc !== 1 || !p.runs || !p.runs.length){
+    return `<p class="muted" style="margin:6px 0">RAW 模式：${p.n_bytes} 字节即本行 256 个原始灰度（见下方还原条）。</p>`;
+  }
+  let html = `<div class="runtab"><table><thead><tr>
+      <th>#</th><th>长度−1 字节</th><th>游程长度</th><th>灰度(dec)</th><th>灰度(hex)</th><th>色</th>
+    </tr></thead><tbody>`;
+  p.runs.forEach((r,i)=>{
+    html += `<tr><td>${i+1}</td><td>${r.len_minus_1}</td><td>${r.run_len}</td>
+      <td>${r.gray}</td><td>${hex2(r.gray)}</td>
+      <td><span class="sw" style="background:${grayCss(r.gray)}"></span></td></tr>`;
+  });
+  return html + `</tbody></table></div>`;
+}
+
+function renderPktCards(){
+  const box = $("pktCards");
+  box.innerHTML = "";
+  if(!data) return;
+  data.packets.forEach((p,i)=>{
+    const card = document.createElement("div");
+    card.className = "pkt" + (i===selPkt ? " sel" : "");
+    card.onclick = ()=>{ selPkt=i; seekTo(p.sop_cycle); renderPktCards(); };
+    card.innerHTML = `
+      <h3>完整包 #${p.pkt_no}
+        ${p.enc===1 ? `<span class="badge rle">RLE 游程</span>` : `<span class="badge raw">RAW 原始</span>`}
+        <span class="muted" style="font-weight:400;font-size:12px">点击定位到包首</span>
+      </h3>
+      <div class="meta">
+        <span>字节数 <b style="color:var(--txt)">${p.n_bytes}</b></span>
+        <span>SOP cycle <b style="color:var(--good)">${p.sop_cycle}</b></span>
+        <span>EOP cycle <b style="color:var(--warn)">${p.eop_cycle}</b></span>
+        <span>首字节延迟 <b style="color:var(--txt)">${p.latency}</b> 拍</span>
+        ${p.enc===1 ? `<span>游程数 <b style="color:var(--txt)">${p.runs.length}</b></span>` : ""}
+      </div>
+      <div class="stripwrap"><canvas></canvas></div>
+      <div class="muted" style="margin-bottom:4px">还原后的 256 个灰度（与源行逐像素一致）：</div>
+      ${runTableHtml(p)}`;
+    box.appendChild(card);
+    drawStrip(card.querySelector(".stripwrap canvas"), p.decoded);
+  });
+  data.unfinished.forEach(u=>{
+    const card = document.createElement("div");
+    card.className = "pkt partial-card";
+    card.onclick = ()=> seekTo(u.sop_cycle);
+    const px = [];
+    // 残包只含部分字节: RLE 残包可能停在游程中间, 仅画已收到的负载字节灰度
+    u.bytes.forEach(b=>px.push(b));
+    card.innerHTML = `
+      <h3>复位残包 #${u.pkt_no}
+        <span class="badge rst">被复位截断 · 无 EOP</span>
+        <span class="${u.enc===1 ? "badge rle" : "badge raw"}">${u.enc_name}</span>
+      </h3>
+      <div class="meta">
+        <span>SOP cycle <b style="color:var(--good)">${u.sop_cycle}</b></span>
+        <span>已送出 <b style="color:var(--bad)">${u.n_bytes}</b> 字节后复位</span>
+      </div>
+      <div class="stripwrap"><canvas></canvas></div>
+      <p class="muted" style="margin:6px 0 0">同步复位作废该未发完包；复位释放后须等下一个 line_start 才重新接收，包序号重新从 0 开始。</p>`;
+    box.appendChild(card);
+    const cv = card.querySelector("canvas");
+    cv.width = Math.max(1,u.bytes.length); cv.height=34;
+    const ctx = cv.getContext("2d");
+    u.bytes.forEach((g,i)=>{ ctx.fillStyle=grayCss(g); ctx.fillRect(i,0,1,34); });
+  });
+}
+
+function render(){
+  if(!data) return;
+  const b = data.beats[idx];
+  $("cCycle").textContent = b.cycle;
+  $("cRst").innerHTML = b.rst_n ? badge("ok","1 正常") : badge("rst","0 同步复位");
+  $("cValid").innerHTML = b.valid ? badge("hi","1") : badge("no","0");
+  $("cStart").innerHTML = b.line_start ? badge("ok","行首 line_start") : badge("no","-");
+  if(b.valid){
+    $("cPixel").innerHTML = `<span class="sw" style="background:${grayCss(b.pixel)}"></span>${b.pixel}（0x${b.pixel.toString(16).padStart(2,"0").toUpperCase()}）`;
+  } else $("cPixel").textContent = "—（空闲/复位）";
+  $("cOutV").innerHTML = b.out_valid ? badge("ok","1 字节有效") : badge("no","0");
+  if(b.out_valid){
+    $("cOutData").innerHTML = `<span class="sw" style="background:${grayCss(b.out_data)}"></span>${b.out_data}（${hex2(b.out_data)}）`;
+  } else $("cOutData").textContent = "—";
+  let mk = [];
+  if(b.out_sop) mk.push(badge("ok","SOP 包首"));
+  if(b.out_eop) mk.push(badge("no","EOP 包尾"));
+  $("cMarkers").innerHTML = mk.length ? mk.join(" ") : "—";
+  if(b.out_valid){
+    $("cEnc").innerHTML = b.out_enc===1 ? badge("rle","1 RLE 游程") : badge("raw","0 RAW 原始");
+    $("cPktNo").textContent = b.out_pkt_no;
+  } else {
+    $("cEnc").textContent = "—"; $("cPktNo").textContent = "—";
+  }
+  $("cOvf").innerHTML = b.ovf ? badge("rst","1 溢出!") : badge("ok","0");
+  $("seek").value = idx;
+  const ph = $("tlPlay");
+  if(ph) ph.style.left = (idx/data.beats.length*100) + "%";
+  renderWave();
+}
+
+function renderWave(){
+  const tb = $("waveTable").querySelector("tbody");
+  const lo = Math.max(0, idx-14), hi = Math.min(data.beats.length, idx+15);
+  let html = "";
+  for(let i=lo;i<hi;i++){
+    const b = data.beats[i];
+    let cls = (i===idx ? "current " : "");
+    if(b.out_sop) cls += "sop ";
+    if(b.out_eop) cls += "eop ";
+    if(!b.rst_n) cls += "rstrow ";
+    const px = b.valid ? `${b.pixel}` : "";
+    const ob = b.out_valid ? `${b.out_data} <span class="muted">${hex2(b.out_data)}</span>` : "";
+    const sw = b.out_valid ? `<span class="sw" style="background:${grayCss(b.out_data)}"></span>` : "";
+    html += `<tr class="${cls}"><td>${b.cycle}</td><td>${b.rst_n}</td><td>${b.valid}</td>
+      <td>${b.line_start}</td><td>${px}</td><td>${b.out_valid}</td>
+      <td>${sw}${ob}</td><td>${b.out_sop}</td><td>${b.out_eop}</td>
+      <td>${b.out_valid?b.out_enc:""}</td><td>${b.out_valid?b.out_pkt_no:""}</td></tr>`;
+  }
+  tb.innerHTML = html;
+  const cur = tb.querySelector("tr.current");
+  if(cur) cur.scrollIntoView({block:"nearest"});
+}
+
+function seekTo(i){
+  if(!data) return;
+  idx = Math.min(data.beats.length-1, Math.max(0, i));
+  render();
+}
+function step(d){ seekTo(idx+d); }
+function play(){
+  if(timer){ stopPlay(); return; }
+  $("play").textContent = "暂停";
+  const period = Number($("speed").value);
+  timer = setInterval(()=>{
+    if(idx >= data.beats.length-1){ stopPlay(); return; }
+    step(1);
+  }, period);
+}
+function stopPlay(){
+  if(timer) clearInterval(timer);
+  timer = null;
+  const p=$("play"); if(p) p.textContent="播放";
+}
+function nextPkt(){
+  if(!data) return;
+  const ev = data.beats.filter(b=>b.out_valid && b.out_sop && b.cycle>idx);
+  if(ev.length) seekTo(ev[0].cycle);
+}
+function toReset(){
+  if(!data || !data.reset_cycles.length) return;
+  const rc = data.reset_cycles.find(c=>c>idx) ?? data.reset_cycles[0];
+  seekTo(rc);
+}
+
+$("run").onclick = runSim;
+$("play").onclick = play;
+$("stepBack").onclick = ()=>step(-1);
+$("stepFwd").onclick = ()=>step(1);
+$("nextPkt").onclick = nextPkt;
+$("toReset").onclick = toReset;
+$("seek").oninput = e=> seekTo(Number(e.target.value));
+// 打开页面即自动跑题目指定的四行连续样例
+window.addEventListener("DOMContentLoaded", ()=> runSim());
+</script>
+</body>
+</html>
